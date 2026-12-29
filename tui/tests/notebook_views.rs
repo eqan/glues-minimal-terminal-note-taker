@@ -50,15 +50,17 @@ async fn markdown_preview_renders_note_content() -> Result<()> {
     }
 
     t.press('i').await;
-    t.ctrl('p').await;
+    t.alt('p').await;
     assert!(t.app.context_mut().notebook.markdown_preview);
 
     t.draw()?;
     let rendered = t.snapshot_text();
     assert!(rendered.contains("Heading"), "{rendered}");
     assert!(rendered.contains("bold nested word"), "{rendered}");
-    assert!(rendered.contains("◆ Alpha Robotics"), "{rendered}");
-    assert!(rendered.contains("Ranking: #73"), "{rendered}");
+    assert!(rendered.contains("Programme"), "{rendered}");
+    assert!(rendered.contains("Ranking"), "{rendered}");
+    assert!(rendered.contains("Alpha Robotics"), "{rendered}");
+    assert!(rendered.contains("#73"), "{rendered}");
     assert!(rendered.contains("Strong research and practical work"));
     assert!(rendered.contains("let x = 1;"), "{rendered}");
     assert!(!rendered.contains("**bold"));

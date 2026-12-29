@@ -523,30 +523,48 @@ fn allocate_table_widths(natural_widths: &[usize], max_width: usize) -> Vec<usiz
         return desired;
     }
 
-    let distributable = content_budget.saturating_sub(count);
-    let remaining_total = desired
-        .iter()
-        .map(|width| width.saturating_sub(1))
-        .sum::<usize>();
-    let mut widths = desired
-        .iter()
-        .map(|width| {
-            1 + ((distributable as u128 * width.saturating_sub(1) as u128)
-                / remaining_total.max(1) as u128) as usize
-        })
-        .collect::<Vec<_>>();
+    let mut widths = desired.clone();
+    let mut order = (0..count).collect::<Vec<_>>();
+    order.sort_unstable_by(|left, right| desired[*right].cmp(&desired[*left]));
 
-    let mut leftover = content_budget.saturating_sub(widths.iter().sum::<usize>());
-    while leftover > 0 {
-        let Some(column) = (0..count)
-            .filter(|index| widths[*index] < desired[*index])
-            .max_by_key(|index| desired[*index].saturating_sub(widths[*index]))
-        else {
-            break;
+    let mut excess = desired_total - content_budget;
+    let mut active_columns = 1;
+    let mut level = desired[order[0]];
+
+    for next in 1..=count {
+        let next_level = if next == count {
+            1
+        } else {
+            desired[order[next]]
         };
-        widths[column] += 1;
-        leftover -= 1;
+
+        if next < count && next_level == level {
+            active_columns += 1;
+            continue;
+        }
+
+        let reduction = level.saturating_sub(next_level);
+        let cost = reduction.saturating_mul(active_columns);
+        if excess >= cost {
+            for column in &order[..active_columns] {
+                widths[*column] = next_level;
+            }
+            excess -= cost;
+            level = next_level;
+            if next < count {
+                active_columns += 1;
+            }
+        } else {
+            let even_reduction = excess / active_columns;
+            let remainder = excess % active_columns;
+            for (position, column) in order[..active_columns].iter().enumerate() {
+                let extra = usize::from(position < remainder);
+                widths[*column] = widths[*column].saturating_sub(even_reduction + extra);
+            }
+            break;
+        }
     }
+
     widths
 }
 

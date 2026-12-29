@@ -27,7 +27,7 @@ async fn slash_search_and_vim_repeat_keys_move_between_matches() -> Result<()> {
     t.shift('n').await;
     assert_eq!(t.app.context_mut().notebook.get_editor().cursor(), (0, 11));
 
-    t.ctrl('p').await;
+    t.alt('p').await;
     assert!(t.app.context_mut().notebook.markdown_preview);
     assert!(t.app.context_mut().notebook.wrap_content);
     t.draw()?;

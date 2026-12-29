@@ -4,6 +4,7 @@ use tester::Tester;
 
 use color_eyre::Result;
 use glues_tui::input::{Input, KeyCode};
+use tui_textarea::CursorMove;
 
 #[tokio::test]
 async fn editor_keymap_overlay_in_insert_mode() -> Result<()> {
@@ -46,6 +47,25 @@ async fn insert_typing_and_escape() -> Result<()> {
     t.draw()?;
     snap!(t, "back_to_normal");
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn ctrl_p_moves_cursor_up_in_insert_mode() -> Result<()> {
+    let mut t = Tester::new().await?;
+    t.open_local().await?;
+    t.open_first_note().await?;
+
+    let editor = t.app.context_mut().notebook.get_editor_mut();
+    editor.select_all();
+    editor.insert_str("first\nlater");
+    editor.move_cursor(CursorMove::Jump(1, 5));
+
+    t.press('i').await;
+    t.ctrl('p').await;
+
+    assert_eq!(t.app.context_mut().notebook.get_editor().cursor(), (0, 5));
+    assert!(!t.app.context_mut().notebook.markdown_preview);
     Ok(())
 }
 
