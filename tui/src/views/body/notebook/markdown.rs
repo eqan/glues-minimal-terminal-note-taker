@@ -1,6 +1,8 @@
 use {
     crate::theme::THEME,
-    pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd},
+    pulldown_cmark::{
+        Alignment as MarkdownAlignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd,
+    },
     ratatui::{
         style::{Color, Modifier, Style},
         text::{Line, Span, Text},
@@ -16,13 +18,14 @@ use {
 
 #[cfg(test)]
 fn render(markdown: &str) -> Text<'static> {
-    render_with_images(markdown, None, 64)
+    render_with_images(markdown, None, 64, 64)
 }
 
 pub(super) fn render_with_images(
     markdown: &str,
     notebook_path: Option<&Path>,
     max_image_width: u16,
+    max_table_width: u16,
 ) -> Text<'static> {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_GFM);
@@ -46,6 +49,8 @@ pub(super) fn render_with_images(
     let mut lists: Vec<Option<u64>> = Vec::new();
     let mut table_headers: Vec<Vec<Span<'static>>> = Vec::new();
     let mut table_row: Vec<Vec<Span<'static>>> = Vec::new();
+    let mut table_rows: Vec<Vec<Vec<Span<'static>>>> = Vec::new();
+    let mut table_alignments = Vec::new();
     let mut blockquote_depth = 0;
     let mut skip_image_alt = false;
     let flush = |lines: &mut Vec<Line<'static>>, current: &mut Vec<Span<'static>>| {
@@ -59,10 +64,12 @@ pub(super) fn render_with_images(
     while let Some(event) = events.next() {
         match event {
             Event::Start(tag) => match tag {
-                Tag::Table(_) => {
+                Tag::Table(alignments) => {
                     flush(&mut lines, &mut current);
                     table_headers.clear();
                     table_row.clear();
+                    table_rows.clear();
+                    table_alignments = alignments;
                 }
                 Tag::Heading { level, .. } => styles.push(heading_style(level)),
                 Tag::BlockQuote(_) => {
@@ -221,10 +228,15 @@ pub(super) fn render_with_images(
                 TagEnd::TableHead => {
                     table_headers = std::mem::take(&mut table_row);
                 }
-                TagEnd::TableRow => {
-                    render_table_row(&mut lines, &table_headers, std::mem::take(&mut table_row));
-                }
+                TagEnd::TableRow => table_rows.push(std::mem::take(&mut table_row)),
                 TagEnd::Table => {
+                    render_table(
+                        &mut lines,
+                        &table_headers,
+                        std::mem::take(&mut table_rows),
+                        &table_alignments,
+                        usize::from(max_table_width),
+                    );
                     flush(&mut lines, &mut current);
                     blank_line(&mut lines);
                 }
@@ -435,42 +447,260 @@ fn rasterized_image(path: &Path, max_width: u16) -> Option<Vec<Line<'static>>> {
     Some(lines)
 }
 
-fn render_table_row(
+fn render_table(
     lines: &mut Vec<Line<'static>>,
     headers: &[Vec<Span<'static>>],
-    cells: Vec<Vec<Span<'static>>>,
+    rows: Vec<Vec<Vec<Span<'static>>>>,
+    alignments: &[MarkdownAlignment],
+    max_width: usize,
 ) {
-    let Some((title, details)) = cells.split_first() else {
+    let column_count = headers
+        .len()
+        .max(rows.iter().map(Vec::len).max().unwrap_or_default());
+    if column_count == 0 {
         return;
-    };
-    let mut title_line = vec![Span::styled("◆ ", Style::default().fg(THEME.accent))];
-    title_line.extend(title.iter().cloned());
-    lines.push(Line::from(title_line));
-
-    for (index, cell) in details.iter().enumerate() {
-        let label = headers
-            .get(index + 1)
-            .map(|header| {
-                header
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-            })
-            .filter(|label| !label.trim().is_empty())
-            .unwrap_or_else(|| format!("Column {}", index + 2));
-        let mut line = vec![
-            Span::raw("  "),
-            Span::styled(
-                format!("{label}: "),
-                Style::default()
-                    .fg(THEME.accent_text)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ];
-        line.extend(cell.iter().cloned());
-        lines.push(Line::from(line));
     }
-    blank_line(lines);
+
+    let mut natural_widths = vec![1; column_count];
+    for (column, header) in headers.iter().enumerate() {
+        natural_widths[column] = natural_widths[column].max(table_cell_width(header));
+    }
+    for row in &rows {
+        for (column, cell) in row.iter().enumerate() {
+            natural_widths[column] = natural_widths[column].max(table_cell_width(cell));
+        }
+    }
+
+    let widths = allocate_table_widths(&natural_widths, max_width);
+    let border_style = Style::default().fg(THEME.inactive_text);
+    render_table_border(lines, &widths, '┌', '┬', '┐', border_style, None);
+    render_table_content_row(lines, headers, &widths, alignments, true);
+    render_table_border(
+        lines,
+        &widths,
+        '├',
+        '┼',
+        '┤',
+        Style::default().fg(THEME.accent),
+        Some(alignments),
+    );
+
+    for row in &rows {
+        render_table_content_row(lines, row, &widths, alignments, false);
+    }
+
+    render_table_border(lines, &widths, '└', '┴', '┘', border_style, None);
+}
+
+fn table_cell_width(spans: &[Span<'static>]) -> usize {
+    let mut line_width = 0;
+    let mut max_width = 0;
+    for span in spans {
+        for character in span.content.chars() {
+            if character == '\n' {
+                max_width = max_width.max(line_width);
+                line_width = 0;
+            } else {
+                line_width += Span::raw(character.to_string()).width();
+            }
+        }
+    }
+    max_width.max(line_width)
+}
+
+fn allocate_table_widths(natural_widths: &[usize], max_width: usize) -> Vec<usize> {
+    let count = natural_widths.len();
+    let minimum_content_width = count;
+    let content_budget = max_width
+        .saturating_sub(count.saturating_mul(3).saturating_add(1))
+        .max(minimum_content_width);
+    let desired = natural_widths
+        .iter()
+        .map(|width| (*width).max(1))
+        .collect::<Vec<_>>();
+    let desired_total = desired.iter().sum::<usize>();
+    if desired_total <= content_budget {
+        return desired;
+    }
+
+    let distributable = content_budget.saturating_sub(count);
+    let remaining_total = desired
+        .iter()
+        .map(|width| width.saturating_sub(1))
+        .sum::<usize>();
+    let mut widths = desired
+        .iter()
+        .map(|width| {
+            1 + ((distributable as u128 * width.saturating_sub(1) as u128)
+                / remaining_total.max(1) as u128) as usize
+        })
+        .collect::<Vec<_>>();
+
+    let mut leftover = content_budget.saturating_sub(widths.iter().sum::<usize>());
+    while leftover > 0 {
+        let Some(column) = (0..count)
+            .filter(|index| widths[*index] < desired[*index])
+            .max_by_key(|index| desired[*index].saturating_sub(widths[*index]))
+        else {
+            break;
+        };
+        widths[column] += 1;
+        leftover -= 1;
+    }
+    widths
+}
+
+fn render_table_border(
+    lines: &mut Vec<Line<'static>>,
+    widths: &[usize],
+    left: char,
+    join: char,
+    right: char,
+    style: Style,
+    alignments: Option<&[MarkdownAlignment]>,
+) {
+    let mut spans = vec![Span::styled(left.to_string(), style)];
+    for (column, width) in widths.iter().enumerate() {
+        let (left_marker, right_marker) = match alignments.and_then(|values| values.get(column)) {
+            Some(MarkdownAlignment::Left) => (1, 0),
+            Some(MarkdownAlignment::Center) => (1, 1),
+            Some(MarkdownAlignment::Right) => (0, 1),
+            _ => (0, 0),
+        };
+        let segment_width = width + 2;
+        let dashes = segment_width.saturating_sub(left_marker + right_marker);
+        let mut segment = String::new();
+        if left_marker > 0 {
+            segment.push(':');
+        }
+        segment.push_str(&"─".repeat(dashes));
+        if right_marker > 0 {
+            segment.push(':');
+        }
+        spans.push(Span::styled(segment, style));
+        spans.push(Span::styled(
+            if column + 1 == widths.len() {
+                right.to_string()
+            } else {
+                join.to_string()
+            },
+            style,
+        ));
+    }
+    lines.push(Line::from(spans));
+}
+
+fn render_table_content_row(
+    lines: &mut Vec<Line<'static>>,
+    cells: &[Vec<Span<'static>>],
+    widths: &[usize],
+    alignments: &[MarkdownAlignment],
+    header: bool,
+) {
+    let wrapped_cells = widths
+        .iter()
+        .enumerate()
+        .map(|(column, width)| {
+            cells
+                .get(column)
+                .map(|cell| wrap_table_cell(cell, *width))
+                .unwrap_or_else(|| vec![Vec::new()])
+        })
+        .collect::<Vec<_>>();
+    let row_height = wrapped_cells.iter().map(Vec::len).max().unwrap_or(1);
+    let border_style = Style::default().fg(THEME.inactive_text);
+
+    for row in 0..row_height {
+        let mut output = vec![Span::styled("│", border_style)];
+        for (column, width) in widths.iter().enumerate() {
+            let background = if header {
+                THEME.surface
+            } else {
+                THEME.background
+            };
+            let padding_style = Style::default().bg(background);
+            let cell_line = wrapped_cells[column].get(row).cloned().unwrap_or_default();
+            let content_width = Line::from(cell_line.clone()).width().min(*width);
+            let extra = width.saturating_sub(content_width);
+            let alignment = alignments
+                .get(column)
+                .copied()
+                .unwrap_or(MarkdownAlignment::None);
+            let left_padding = match alignment {
+                MarkdownAlignment::Right => extra,
+                MarkdownAlignment::Center => extra / 2,
+                _ => 0,
+            };
+            let right_padding = extra.saturating_sub(left_padding);
+
+            output.push(Span::styled(" ".to_owned(), padding_style));
+            if left_padding > 0 {
+                output.push(Span::styled(" ".repeat(left_padding), padding_style));
+            }
+            output.extend(cell_line.into_iter().map(|span| {
+                if header {
+                    Span::styled(
+                        span.content,
+                        span.style
+                            .fg(THEME.accent_text)
+                            .bg(THEME.surface)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                } else {
+                    span
+                }
+            }));
+            if right_padding > 0 {
+                output.push(Span::styled(" ".repeat(right_padding), padding_style));
+            }
+            output.push(Span::styled(" ", padding_style));
+            output.push(Span::styled("│", border_style));
+        }
+        lines.push(Line::from(output));
+    }
+}
+
+fn wrap_table_cell(spans: &[Span<'static>], width: usize) -> Vec<Vec<Span<'static>>> {
+    let mut lines: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut line_width = 0usize;
+    let mut just_wrapped = false;
+
+    for span in spans {
+        for character in span.content.chars() {
+            if character == '\n' {
+                lines.push(Vec::new());
+                line_width = 0;
+                just_wrapped = true;
+                continue;
+            }
+
+            let character_width = Span::raw(character.to_string()).width();
+            if line_width > 0 && line_width.saturating_add(character_width) > width {
+                lines.push(Vec::new());
+                line_width = 0;
+                just_wrapped = true;
+            }
+            if just_wrapped && character.is_whitespace() {
+                continue;
+            }
+            just_wrapped = false;
+
+            if let Some(last) = lines.last_mut()
+                && let Some(previous) = last.last_mut()
+                && previous.style == span.style
+            {
+                previous.content.to_mut().push(character);
+            } else {
+                lines
+                    .last_mut()
+                    .expect("table cell always has a line")
+                    .push(Span::styled(character.to_string(), span.style));
+            }
+            line_width = line_width.saturating_add(character_width);
+        }
+    }
+
+    lines
 }
 
 fn current_style(styles: &[Style]) -> Style {
@@ -519,22 +749,31 @@ mod tests {
     }
 
     #[test]
-    fn renders_tables_as_labeled_rows_in_a_narrow_pane() {
+    fn renders_tables_as_aligned_columns_in_a_narrow_pane() {
         let rendered = line_text(&render(
             "| Programme | Ranking | Assessment |\n|---|---:|---|\n| Alpha Robotics | #73 | Strong research and practical work |\n| Beta Vision | #120 | Focuses on perception |",
         ));
-        assert_eq!(
-            rendered,
-            [
-                "◆ Alpha Robotics",
-                "  Ranking: #73",
-                "  Assessment: Strong research and practical work",
-                "",
-                "◆ Beta Vision",
-                "  Ranking: #120",
-                "  Assessment: Focuses on perception",
-            ]
+        assert!(rendered[0].starts_with('┌'));
+        assert!(rendered.iter().any(|line| line.contains("Programme")
+            && line.contains("Ranking")
+            && line.contains("Assessment")));
+        assert!(
+            rendered
+                .iter()
+                .any(|line| line.contains("Alpha Robotics") && line.contains("#73"))
         );
+        assert!(rendered.iter().any(|line| line.contains("Strong research")));
+        assert!(
+            rendered
+                .iter()
+                .any(|line| line.contains("Beta Vision") && line.contains("#120"))
+        );
+        assert!(
+            rendered
+                .iter()
+                .any(|line| line.contains("Focuses on perception"))
+        );
+        assert!(rendered.last().is_some_and(|line| line.starts_with('└')));
     }
 
     #[test]
@@ -542,7 +781,16 @@ mod tests {
         let rendered = line_text(&render(
             "| Programme | Assessment for you |\nu\n|---|---|\n| Robotics | Good fit |",
         ));
-        assert_eq!(rendered, ["◆ Robotics", "  Assessment for you: Good fit"]);
+        assert!(
+            rendered
+                .iter()
+                .any(|line| line.contains("Programme") && line.contains("Assessment for you"))
+        );
+        assert!(
+            rendered
+                .iter()
+                .any(|line| line.contains("Robotics") && line.contains("Good fit"))
+        );
     }
 
     #[test]

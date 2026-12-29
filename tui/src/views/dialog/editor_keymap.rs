@@ -51,7 +51,7 @@ pub fn draw(frame: &mut Frame) {
 | `Ctrl+N`, `↓`                                 | Move cursor down by one line               |
 | `Alt+F`, `Ctrl+→`                             | Move cursor forward by word                |
 | `Atl+B`, `Ctrl+←`                             | Move cursor backward by word               |
-| `Alt+]`, `Alt+P`, `Ctrl+↑`                    | Move cursor up by paragraph                |
+| `Alt+]`, `Ctrl+↑`                             | Move cursor up by paragraph                |
 | `Alt+[`, `Alt+N`, `Ctrl+↓`                    | Move cursor down by paragraph              |
 | `Ctrl+E`, `End`, `Ctrl+Alt+F`, `Ctrl+Alt+→`   | Move cursor to the end of line             |
 | `Ctrl+A`, `Home`, `Ctrl+Alt+B`, `Ctrl+Alt+←`  | Move cursor to the head of line            |

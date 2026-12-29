@@ -33,7 +33,7 @@ The last-used paths, Git settings, theme, and application log are saved under `~
 
 ## Shortcuts
 
-- `Ctrl+P` toggles Markdown preview in the note pane.
+- `Alt+P` toggles Markdown preview in the note pane.
 - `Ctrl+V` in insert mode pastes clipboard text or saves a clipboard image into the notebook and inserts a Markdown image link.
 - `Ctrl+O` or `Ctrl+\` toggles the side pane. Either shortcut hides or restores it.
 

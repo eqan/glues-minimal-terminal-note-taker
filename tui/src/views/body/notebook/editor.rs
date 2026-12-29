@@ -99,6 +99,7 @@ fn draw_content(frame: &mut Frame, area: Rect, context: &mut Context) {
             &content,
             context.notebook.storage_path.as_deref(),
             area.width.saturating_sub(6).clamp(1, 80),
+            area.width.saturating_sub(4).max(1),
         );
         let preview_block = block.padding(Padding::left(1));
 

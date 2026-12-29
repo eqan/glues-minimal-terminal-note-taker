@@ -29,7 +29,7 @@ snapshot_kind: text
           │  | `Ctrl+N`, `↓`                                 | Move cursor down by one line               |  │          
           │  | `Alt+F`, `Ctrl+→`                             | Move cursor forward by word                |  │          
           │  | `Atl+B`, `Ctrl+←`                             | Move cursor backward by word               |  │          
-          │  | `Alt+]`, `Alt+P`, `Ctrl+↑`                    | Move cursor up by paragraph                |  │          
+          │  | `Alt+]`, `Ctrl+↑`                             | Move cursor up by paragraph                |  │          
           │  | `Alt+[`, `Alt+N`, `Ctrl+↓`                    | Move cursor down by paragraph              |  │          
           │  | `Ctrl+E`, `End`, `Ctrl+Alt+F`, `Ctrl+Alt+→`   | Move cursor to the end of line             |  │          
           │  | `Ctrl+A`, `Home`, `Ctrl+Alt+B`, `Ctrl+Alt+←`  | Move cursor to the head of line            |  │          
@@ -42,4 +42,4 @@ snapshot_kind: text
           │                                      Press any key to close                                      │          
           │                                                                                                  │          
           └──────────────────────────────────────────────────────────────────────────────────────────────────┘          
-                                            ▐ INSERT  [F2] Wrap on      Ctrl+O/\ Pane · Ctrl+P Preview · Ctrl+V Paste
+                                            ▐ INSERT  [F2] Wrap on       Ctrl+O/\ Pane · Alt+P Preview · Ctrl+V Paste

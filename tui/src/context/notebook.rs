@@ -539,7 +539,7 @@ impl NotebookContext {
             _ => return Action::None,
         };
 
-        if key.code == KeyCode::Char('p') && key.modifiers.ctrl {
+        if key.code == KeyCode::Char('p') && key.modifiers.alt {
             self.markdown_preview = false;
             self.markdown_preview_scroll = 0;
             return Action::None;
@@ -620,7 +620,7 @@ impl NotebookContext {
         if idle
             && let Input::Key(key) = input
             && key.code == KeyCode::Char('p')
-            && key.modifiers.ctrl
+            && key.modifiers.alt
         {
             self.markdown_preview = true;
             self.markdown_preview_scroll = 0;
@@ -668,7 +668,7 @@ impl NotebookContext {
                 code: KeyCode::Char('p'),
                 modifiers,
                 ..
-            }) if modifiers.ctrl => {
+            }) if modifiers.alt => {
                 self.markdown_preview = true;
                 self.markdown_preview_scroll = 0;
                 Action::Dispatch(NotebookEvent::ViewNote.into())

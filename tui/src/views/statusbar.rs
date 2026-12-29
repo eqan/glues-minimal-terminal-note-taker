@@ -108,7 +108,7 @@ pub fn controls(context: &NotebookContext) -> Line<'static> {
         };
     Line::from(vec![
         Span::raw("").fg(THEME.success).bg(THEME.panel),
-        Span::raw(format!(" Ctrl+O/\\ Pane · Ctrl+P {editor_action}{paste} "))
+        Span::raw(format!(" Ctrl+O/\\ Pane · Alt+P {editor_action}{paste} "))
             .fg(THEME.success_text)
             .bg(THEME.success),
     ])
